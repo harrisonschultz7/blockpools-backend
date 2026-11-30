@@ -374,6 +374,22 @@ async function copyBid(sub, intent, orderId) {
     await finish(orderId, { status: "skipped", skip_reason: "below_min_order", requested_usd: usd });
     return false;
   }
+  // RE-PRICED BIDS (makerEntry.repriceEachTick): the bot cancels and re-posts its bid
+  // as the mid moves, and a copier keeps whatever the old bid filled ('bid_cancel'
+  // banks it). Size this bid net of what this copier already holds on the token, so
+  // a partial fill before a re-price is not bought a second time.
+  const held = await q(
+    `select coalesce(sum(cost_usd), 0) v from copy.positions
+      where subscription_id = $1 and token_id = $2 and closed_at is null and dry_run = $3`,
+    [sub.id, intent.token_id, DRY_RUN]);
+  const heldUsd = Number(held.rows[0].v) || 0;
+  if (heldUsd > 0) {
+    usd -= heldUsd;
+    if (usd < MIN_ORDER_USD) {
+      await finish(orderId, { status: "skipped", skip_reason: "already_held", requested_usd: Math.max(0, usd) });
+      return false;
+    }
+  }
   const client = await getPmClient(sub.wallet_address);
   const wallets = await mkt.userWallets(sub.privy_did);
   const balance = await mkt.spendableUsd(wallets.trading);

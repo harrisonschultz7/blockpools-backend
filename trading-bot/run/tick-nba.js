@@ -213,6 +213,19 @@ async function main() {
         // this game's own resting bid is not "other" exposure
         openExposureUsd: openExposure - (ownBid ? Number(ownBid.notional_usd) : 0), now,
       });
+      // EARLY BIDS (makerEntry.earlyBidHoursBeforeTip): before the trading window
+      // opens, a game the model would trade under the same rules gets its resting
+      // bid now. It can only ever be a BID here -- the market-buy fallback needs
+      // fewer than fallbackMinutesBeforeTip minutes to tip, which is inside the window.
+      const earlyH = Number(mk.earlyBidHoursBeforeTip) || 0;
+      if (makerOn && earlyH > 0 && decision.skip_reason === "outside_window") {
+        const early = decide({
+          forecast, game, books: bySide, nav, existingPosition: held.length > 0,
+          openExposureUsd: openExposure - (ownBid ? Number(ownBid.notional_usd) : 0), now,
+          windowOverrideHours: earlyH,
+        });
+        if (early.acted) decision = { ...early, earlyBid: true };
+      }
       // SAFETY CHECK (Bain-3). Team ratings cannot see a scratch, so a big "edge" on
       // a team that just lost a real player is usually the model being late, not
       // right. Never buy that side while the news is fresh.
@@ -245,7 +258,15 @@ async function main() {
             await logDecision(c.botId, game, forecast,
               { acted: false, skip_reason: `maker_bid_${r.action}`, edge: decision.edge, side: decision.side });
             log(`  BID   ${label.padEnd(10)} ${decision.side.toUpperCase()} @ ${Number(r.order.limit_price).toFixed(3)} ` +
-                `(ask ${decision.price.toFixed(3)}, edge ${(decision.edge * 100).toFixed(1)}c) ${r.action} ${line}`);
+                `(ask ${decision.price.toFixed(3)}, edge ${(decision.edge * 100).toFixed(1)}c) ${r.action}` +
+                `${decision.earlyBid ? " early" : ""} ${line}`);
+            continue;
+          }
+          // An early bid with no usable mid waits for the next tick: never a taker buy
+          // before the trading window.
+          if (decision.earlyBid) {
+            await logDecision(c.botId, game, forecast, { acted: false, skip_reason: "outside_window" });
+            log(`  SKIP  ${label.padEnd(10)} early bid: no usable mid ${line}`);
             continue;
           }
           // no usable mid: fall through and take the ask as before

@@ -155,7 +155,10 @@
     "makerEntry": {
       "enabled": true,
       "offsetCents": 0.005,
-      "fallbackMinutesBeforeTip": 10
+      "fallbackMinutesBeforeTip": 10,
+      "earlyBidHoursBeforeTip": 2,
+      "repriceEachTick": true,
+      "_comment_early": "Added 2026-11-29 (user). The bid goes up as soon as the game is inside 2h of tip and the model would trade it there (same rules, wider window), and follows the mid every 5-min tick (cancel + re-post; copiers do the same, net of what a partial fill already bought). Market-buy fallback unchanged at tip-10. Replay on the real pre-game trade tape (111 picks since Nov 1): bid fills 23% -> 52%, fees per $100 2.28 -> 1.42 dollars; on picks with little injury news +39 pts (+/-25) vs the 45-minute bid. Set earlyBidHoursBeforeTip to 0 to go back."
     }
   },
   "paper": {

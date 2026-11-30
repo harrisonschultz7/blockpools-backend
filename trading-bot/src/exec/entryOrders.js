@@ -11,6 +11,17 @@
 //               tick takes the ask exactly as it did before makerEntry existed.
 //   cancelled-- the model's side flips, or its fair price falls so the bid no
 //               longer clears minEdge, or the game starts.
+//   repriced -- (makerEntry.repriceEachTick) the mid moved: cancelled and re-posted
+//               at the new mid - offset, every tick.
+//
+// EARLY BIDS (user, 2026-11-29; makerEntry.earlyBidHoursBeforeTip): the bid goes up
+// as soon as the game is inside that many hours of tip and the model would trade it
+// there (the same decide() rules, wider window), not only once the 45-minute trading
+// window opens. The market buy fallback is unchanged (tip - fallbackMinutesBeforeTip).
+// Replay on the real pre-game trade tape (111 Axis/Bain picks since 2026-11-01, whole-
+// cent bids, fills only on prints strictly below): bid fills 23% -> 52%, fees per $100
+// $2.28 -> $1.42, +207 points vs the 45-minute bid (+/-76); on the picks with little
+// injury news (no look-ahead) +39 (+/-25). Script: scratchpad entry_rules.js.
 //
 // Replay on Polymarket minute prices (2025-26 on, 662 Axis picks, bid 0.5c under
 // the mid, fallback to the ask): +1.13 points of return per trade (t 6.2); the
@@ -89,15 +100,27 @@ function bidPrice(book, offset) {
 
 /**
  * Post a bid for this decision, or keep the one already resting on the same side.
- * Returns { action: 'posted' | 'kept' | 'replaced' | 'no_mid', order }.
+ * With makerEntry.repriceEachTick, a same-side bid whose price no longer matches
+ * mid - offset is cancelled (copiers get 'bid_cancel') and re-posted at the new
+ * price (copiers get 'bid'), so a bid posted up to two hours early follows the market.
+ * Returns { action: 'posted' | 'kept' | 'replaced' | 'repriced' | 'no_mid', order }.
  */
 async function postOrKeepBid({ botId, game, decision, forecast, book, featureIdFn, nav }) {
   const mk = cfg().policy.makerEntry || {};
   const existing = await openEntryOrder(botId, game.game_id);
-  if (existing && existing.side === decision.side) return { action: "kept", order: existing };
-  if (existing) await cancelEntry(existing, "side_flip");
-
   const limit = bidPrice(book, Number(mk.offsetCents ?? 0.005));
+  let action = existing ? "replaced" : "posted";
+  if (existing && existing.side === decision.side) {
+    if (!mk.repriceEachTick || limit === null || limit >= Number(decision.price)
+        || Math.abs(limit - Number(existing.limit_price)) < 0.0005) {
+      return { action: "kept", order: existing };
+    }
+    await cancelEntry(existing, "repriced");
+    action = "repriced";
+  } else if (existing) {
+    await cancelEntry(existing, "side_flip");
+  }
+
   if (limit === null || limit >= Number(decision.price)) return { action: "no_mid", order: null };
   const featureId = await featureIdFn();
   const shares = decision.notionalUsd / limit;
@@ -113,7 +136,7 @@ async function postOrKeepBid({ botId, game, decision, forecast, book, featureIdF
      JSON.stringify({ edge: decision.edge, conviction: decision.conviction, kellyFraction: decision.kellyFraction,
                       favSide: decision.favSide, betOnDog: decision.betOnDog, askAtPost: decision.price })]);
   if (rows[0]) await emitBidEvent({ botId, kind: "bid", order: rows[0] });
-  return { action: existing ? "replaced" : "posted", order: rows[0] || null };
+  return { action, order: rows[0] || null };
 }
 
 /**
