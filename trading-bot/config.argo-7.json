@@ -7,6 +7,8 @@
   "riskTier": "medium",
   "mode": "paper",
   "modelVersion": "totals-delta-v1",
+  "hidden": true,
+  "_comment_hidden": "Added 2026-11-29: Argo-7 taken off the site -- it was not finding edge over the totals line. hidden keeps it OFF every public surface (GET /api/bots, copy subscribe, model alerts); it still registers, snapshots NAV and settles. No live subscriber had money in it (sub 6: $0 wallet, every order rejected; sub 2 revoked 2026-10-28). Flip to false and deploy to bring it back.",
   "data": {
     "_comment": "startSeason gates historical reads, as in Adam-7. schemePriorSeason is separate and deliberately looks back one year: scheme is coach-driven and stable year to year, and FTN charting LAGS -- checked live on 2026-09-26, the 2026 file had weeks 1-2 complete and only one week-3 game. Without a prior-season anchor the scheme factor would be running on two games per team well into October.",
     "startSeason": 2025,
