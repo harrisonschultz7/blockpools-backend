@@ -344,10 +344,17 @@ function concentrationSignal(game, ctx) {
   const month = new Date(game.kickoff).getUTCMonth() + 1;
   const late = Number(game.season_type) === 3 || (month >= cc.lateFromMonth && month <= 7);
   const gapPct = 100 * (h.share - a.share);
-  const pts = clamp(gapPct * (late ? cc.lateSeasonMultiplier : 1), -cc.maxSwingPts, cc.maxSwingPts);
+  // maxGapPct (2026-11-30): the gap counts up to this many pct-pts, BEFORE the late multiplier. The market
+  // already prices the most concentrated teams -- without each season's top 3 the fitted value doubles
+  // (14.5 -> 30 pts per 1.00, z 3.0 -> 4.5) and Bain's bets ON a top-3 team made +2.6% (t 0.5). Replay
+  // (957 Bain trades, 2024-25 on): cap 8 -> +8.7% -> +10.0%/trade, same total profit, 14% fewer trades.
+  // Script: scratchpad conc_tests.js.
+  const gapUsed = Number.isFinite(cc.maxGapPct) ? clamp(gapPct, -cc.maxGapPct, cc.maxGapPct) : gapPct;
+  const pts = clamp(gapUsed * (late ? cc.lateSeasonMultiplier : 1), -cc.maxSwingPts, cc.maxSwingPts);
   return {
     pts, confidence: 1,
-    detail: { homeTop5Share: +h.share.toFixed(3), awayTop5Share: +a.share.toFixed(3), gapPct: +gapPct.toFixed(1), late },
+    detail: { homeTop5Share: +h.share.toFixed(3), awayTop5Share: +a.share.toFixed(3), gapPct: +gapPct.toFixed(1),
+              gapUsed: +gapUsed.toFixed(1), late },
   };
 }
 
