@@ -239,6 +239,22 @@ async function main() {
           && x.impact >= c.policy.freshStatusVetoMinImpactPts);
         if (hit) decision = { acted: false, skip_reason: "fresh_injury_veto", edge: decision.edge, side: decision.side };
       }
+      // INJURY-REPORT PAUSE (makerEntry.reportPauses): no resting bid through the NBA
+      // report. A bid only fills when the price falls through it, so one left up
+      // while the report lands fills on bad news and misses good news (DEN @ DET
+      // 2026-11-30: Bain-3's 46c bid filled at 5:36 PM as the injury news hit).
+      // Inside a pause: pull the bid (copiers cancel too) and post nothing new;
+      // the first tick after it decides again on the new price. The tip-time
+      // market-buy fallback is never paused.
+      const minsToTipNow = (new Date(game.kickoff).getTime() - now.getTime()) / 60000;
+      if (makerOn && inReportPause(now, mk.reportPauses) && minsToTipNow > Number(mk.fallbackMinutesBeforeTip ?? 10)) {
+        if (ownBid) {
+          await cancelEntry(ownBid, "report_pause");
+          openExposure -= Number(ownBid.notional_usd);
+          log(`  BID   ${label.padEnd(10)} pulled for the injury report`);
+        }
+        if (decision.acted) decision = { acted: false, skip_reason: "report_pause", edge: decision.edge, side: decision.side };
+      }
       const inp = forecast.inputs;
       const line = `mkt ${(forecast.p_market * 100).toFixed(1)}% fair ${(forecast.p_fair * 100).toFixed(1)}% ` +
         `(${inp.impliedMarginPts >= 0 ? "+" : ""}${inp.impliedMarginPts} -> ${inp.modelMarginPts >= 0 ? "+" : ""}${inp.modelMarginPts} pts, conf ${forecast.confidence.toFixed(2)})`;
@@ -348,6 +364,14 @@ async function snapshotSkip(forecast, decision) {
   } catch (e) {
     log.warn(`skip snapshot failed: ${e.message}`);
   }
+}
+
+/** True when `now` (US Eastern wall clock) is inside one of the [{from, to}] "HH:MM" windows. */
+function inReportPause(now, pauses) {
+  if (!Array.isArray(pauses) || !pauses.length) return false;
+  const hm = new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false })
+    .format(now).replace(/^24/, "00");
+  return pauses.some((w) => w && w.from && w.to && hm >= w.from && hm < w.to);
 }
 
 async function logDecision(botId, game, forecast, decision, tradeId = null) {

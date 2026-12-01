@@ -159,6 +159,8 @@
       "fallbackMinutesBeforeTip": 10,
       "earlyBidHoursBeforeTip": 2,
       "repriceEachTick": true,
+      "reportPauses": [{ "from": "17:20", "to": "17:40" }],
+      "_comment_reportPauses": "Added 2026-11-30 (user). US-Eastern windows with NO resting bid: the NBA injury report lands ~5:30 PM ET, and a bid left up fills only when the price falls through it -- on bad news (DEN @ DET 2026-11-30: Bain-3's 46c bid on DEN filled at 5:36 PM as the injury news hit, DEN to ~37c). Inside a window the bid is pulled (copiers cancel too) and nothing new is posted; the first tick after decides again at the new price. 17:20 start so a 5-min tick has pulled it before 5:25. The tip-time market-buy fallback is never paused. [] to turn off.",
       "_comment_early": "Added 2026-11-29 (user). The bid goes up as soon as the game is inside 2h of tip and the model would trade it there (same rules, wider window), and follows the mid every 5-min tick (cancel + re-post; copiers do the same, net of what a partial fill already bought). Market-buy fallback unchanged at tip-10. Replay on the real pre-game trade tape (111 picks since Nov 1): bid fills 23% -> 52%, fees per $100 2.28 -> 1.42 dollars; on picks with little injury news +39 pts (+/-25) vs the 45-minute bid. Set earlyBidHoursBeforeTip to 0 to go back."
     }
   },
