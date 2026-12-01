@@ -32,6 +32,7 @@ const { manageExits, createExitOrder } = require("../src/exec/limits");
 const { openEntryOrder, openBidsUsd, cancelEntry, postOrKeepBid, reviewIdleBid, sweepEntryFills,
         closeFilledBidsForCopiers } = require("../src/exec/entryOrders");
 const { currentNav, snapshotNav, snapshotNavIntraday } = require("../src/accounting/nav");
+const { runAddOns } = require("../src/exec/addOn");
 const { gradeClv, settleTrades, settleFromMarkets } = require("../src/accounting/settle");
 const { normaliseBook, fetchBook } = require("../src/ingest/polymarket");
 const { writeBooks } = require("../src/ingest/bookWriter");
@@ -186,7 +187,9 @@ async function main() {
     }
     const nav = await currentNav(c.botId);
     const { rows: ex } = await q(
-      `select coalesce(sum(notional_usd), 0) v from bots.trades where bot_id = $1 and settled = false`, [c.botId]);
+      `select coalesce(sum(notional_usd), 0) v from bots.trades where bot_id = $1 and settled = false
+          and coalesce(fill_detail->>'addOn', '') <> 'true'`, [c.botId]);
+    // In-game add-ons (policy.addOn, exec/addOn.js) are outside the pre-game exposure cap.
     // Resting bids count against the open-exposure cap: each is a trade waiting to happen.
     let openExposure = Number(ex[0].v) + (makerOn ? await openBidsUsd(c.botId) : 0);
 
@@ -301,6 +304,14 @@ async function main() {
       openExposure += Number(fill.costUsd);
       traded++;
     }
+  }
+
+  // IN-GAME ADD-ON (policy.addOn; Carm-3): buy more of a held team that has dipped since tip.
+  if (c.policy.addOn?.enabled) {
+    try {
+      const added = await runAddOns(c.botId, now, { dry: DRY, nav: await currentNav(c.botId) });
+      if (added) log(`add-on: ${added} bought`);
+    } catch (e) { log.warn(`add-on failed: ${e.message}`); }
   }
 
   if (!DRY) {
