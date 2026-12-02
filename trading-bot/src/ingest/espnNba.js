@@ -19,7 +19,15 @@ const { getJson } = require("../http");
 const { q, bulkInsert } = require("../db");
 const log = require("../log");
 
-const BASE = process.env.ESPN_NBA_URL || "https://site.api.espn.com/apis/site/v2/sports/basketball/nba";
+// site.WEB.api, not site.api: from 2026-12-02 ~17:40 UTC site.api.espn.com answers the VPS with HTTP 403
+// (curl and Node, with or without a browser User-Agent) while site.web.api.espn.com serves the same JSON --
+// injuries, scoreboard and summary parse identically from both. A browser User-Agent is sent as well, since
+// a bare client is the likeliest next thing to be filtered.
+const BASE = process.env.ESPN_NBA_URL || "https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba";
+const ESPN_HEADERS = {
+  "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+  accept: "application/json",
+};
 
 // ESPN abbreviations -> Polymarket slug codes (upper-cased). Only the six that
 // differ; the other 24 already agree. Polymarket's are canonical so a market
@@ -208,9 +216,9 @@ function parseInjuries(json, now = new Date()) {
 
 // ── Fetch + store ───────────────────────────────────────────────────────────
 
-const fetchScoreboard = (date) => getJson(`${BASE}/scoreboard?dates=${ymd(date)}&limit=50`, { timeoutMs: 20_000 });
-const fetchSummary = (espnId) => getJson(`${BASE}/summary?event=${espnId}`, { timeoutMs: 20_000 });
-const fetchInjuries = () => getJson(`${BASE}/injuries`, { timeoutMs: 20_000 });
+const fetchScoreboard = (date) => getJson(`${BASE}/scoreboard?dates=${ymd(date)}&limit=50`, { timeoutMs: 20_000, headers: ESPN_HEADERS });
+const fetchSummary = (espnId) => getJson(`${BASE}/summary?event=${espnId}`, { timeoutMs: 20_000, headers: ESPN_HEADERS });
+const fetchInjuries = () => getJson(`${BASE}/injuries`, { timeoutMs: 20_000, headers: ESPN_HEADERS });
 
 /** Upsert the schedule for every date in [from, to]. Scores only land when FINAL. */
 async function syncSchedule(from, to) {

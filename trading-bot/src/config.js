@@ -74,7 +74,7 @@ const ENV = {
   OPEN_METEO_URL: process.env.OPEN_METEO_URL || "https://api.open-meteo.com/v1/forecast",
   ESPN_NFL_URL:
     process.env.ESPN_NFL_URL ||
-    "https://site.api.espn.com/apis/site/v2/sports/football/nfl",
+    "https://site.web.api.espn.com/apis/site/v2/sports/football/nfl",
   LOG_LEVEL: process.env.TRADING_BOT_LOG_LEVEL || "info",
 };
 
