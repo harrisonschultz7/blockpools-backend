@@ -130,6 +130,11 @@ function rosterAdjustment(team, ctx) {
   return { pts, moves: moves.sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts)).slice(0, 6) };
 }
 
+/** Share of a status step still news: 0.5 per freshnessHalfLifeHours since it. */
+function freshness(ageH, ic) {
+  return Math.pow(0.5, Math.max(0, ageH) / ic.freshnessHalfLifeHours);
+}
+
 function teamInjuryPts(team, ctx, now, ic) {
   const players = ctx.players[team] || [];
   const games = ctx.games[team] || [];
@@ -141,6 +146,7 @@ function teamInjuryPts(team, ctx, now, ic) {
   const cleared = new Map(all.filter((i) => i.cleared_at).map((i) => [String(i.player_id), i]));
 
   let pts = 0;
+  let ptsStep = 0;
   const moves = [];
   for (const p of players) {
     const impact = playerImpact(p, teamMargin, ic);
@@ -158,25 +164,47 @@ function teamInjuryPts(team, ctx, now, ic) {
     // like that, and crediting him is the false-return bug.
     let fresh;
     let ageH = null;
+    let d, dStep;   // d = the rule the model trades on; dStep = the step-clock rule
     const back = cleared.get(String(p.player_id));
     if (inj || back) {
       const at = inj ? inj.status_changed_at : back.cleared_at;
       ageH = (now.getTime() - new Date(at).getTime()) / 3_600_000;
-      fresh = Math.pow(0.5, Math.max(0, ageH) / ic.freshnessHalfLifeHours);
+      const whole = freshness(ageH, ic);
+      // STEP CLOCK: every status step on its own clock. GTD at 1pm then OUT at
+      // 7pm counts the GTD half as six hours old and only the OUT half as new;
+      // the whole-change rule counts all of it from 7pm, re-counting a GTD half
+      // the market priced at 1pm (Barnes, 2026-12-02). The steps walk from the
+      // box-score baseline to tonight's availability, so they sum to `change`;
+      // anything the log misses is closed at the row's own stamp.
+      const steps = (ctx.injuryHistory?.[String(p.player_id)] || []).filter((s) => s.at <= now);
+      let v = availRecent;
+      let stepShare = 0;
+      for (const s of steps) {
+        const st = String(s.status).toUpperCase();
+        const vNew = st === "CLEARED" ? 1 : 1 - (ic.statusMultiplier[st] ?? ic.statusMultiplier.default);
+        stepShare += (vNew - v) * freshness((now.getTime() - s.at.getTime()) / 3_600_000, ic);
+        v = vNew;
+      }
+      stepShare += (availNow - v) * whole;
+      dStep = impact * stepShare;
+      d = ic.stepClock ? dStep : impact * change * whole;
+      fresh = ic.stepClock ? stepShare / change : whole;
     } else if (missing > 0) {
       continue;
     } else {
       fresh = ic.returnFreshness;   // an injury DNP in the box, no report stamp
+      d = dStep = impact * change * fresh;
     }
-    const d = impact * change * fresh;
     pts += d;
+    ptsStep += dStep;
     moves.push({
       player: p.player, impact: +impact.toFixed(2), status: inj ? inj.status : "active",
       availRecent: +availRecent.toFixed(2), availNow: +availNow.toFixed(2),
       ageHours: ageH === null ? null : +ageH.toFixed(1), fresh: +fresh.toFixed(2), pts: +d.toFixed(2),
+      stepPts: +dStep.toFixed(2),
     });
   }
-  return { pts, moves: moves.sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts)).slice(0, 6), nPlayers: players.length };
+  return { pts, ptsStep, moves: moves.sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts)).slice(0, 6), nPlayers: players.length };
 }
 
 function injurySignal(game, ctx, now) {
@@ -188,7 +216,12 @@ function injurySignal(game, ctx, now) {
   const feedAgeMin = ctx.injuryFeedAt ? (now.getTime() - ctx.injuryFeedAt.getTime()) / 60000 : Infinity;
   const rosterOk = (n) => clamp(n / 8, 0, 1);
   const confidence = Math.min(rosterOk(h.nPlayers), rosterOk(a.nPlayers)) * (feedAgeMin <= ic.maxFeedAgeMinutes ? 1 : 0.4);
-  return { pts, confidence, detail: { home: h.moves, away: a.moves, feedAgeMin: Number.isFinite(feedAgeMin) ? Math.round(feedAgeMin) : null } };
+  // SHADOW (2026-12-03): the step-clock points, priced on every look and stored
+  // with the forecast, traded only when injury.stepClock is on. Compared against
+  // the whole-change rule around 2026-12-21 before Axis switches.
+  const stepPts = clamp(h.ptsStep - a.ptsStep, -ic.maxSwingPts, ic.maxSwingPts);
+  return { pts, confidence, stepPts,
+           detail: { home: h.moves, away: a.moves, feedAgeMin: Number.isFinite(feedAgeMin) ? Math.round(feedAgeMin) : null } };
 }
 
 // ── Momentum ────────────────────────────────────────────────────────────────

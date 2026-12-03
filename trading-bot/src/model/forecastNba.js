@@ -73,6 +73,18 @@ async function forecastNbaGame(game, books, asOf, ctx) {
   const delta = Math.max(-m.deltaCap, Math.min(m.deltaCap, p_raw - p_market)) * confidence;
   const p_fair = Math.max(0.01, Math.min(0.99, p_market + delta));
 
+  // SHADOW: the same price with the step-clock injury points (factors.js). Not
+  // traded; stored so the two rules can be compared on every saved look.
+  let shadow = null;
+  if (Number.isFinite(raw.injury.stepPts)) {
+    const w = m.weights.injury ?? 0;
+    const sPts = pts - w * raw.injury.pts + w * raw.injury.stepPts;
+    const sRaw = normCdf((implied + sPts) / sigma);
+    const sDelta = Math.max(-m.deltaCap, Math.min(m.deltaCap, sRaw - p_market)) * confidence;
+    shadow = { rule: "injury_step_clock", injuryPts: +raw.injury.stepPts.toFixed(3), factorPts: +sPts.toFixed(3),
+               p_fair: Math.max(0.01, Math.min(0.99, p_market + sDelta)) };
+  }
+
   return {
     game_id: game.game_id,
     asof_ts: asOf,
@@ -89,6 +101,7 @@ async function forecastNbaGame(game, books, asOf, ctx) {
       impliedMarginPts: +implied.toFixed(2),
       modelMarginPts: +(implied + pts).toFixed(2),
       factorPts: +pts.toFixed(3),
+      shadow,
       sigma,
       contrib,
       detail: Object.fromEntries(FACTORS.map((k) => [k, raw[k].detail])),

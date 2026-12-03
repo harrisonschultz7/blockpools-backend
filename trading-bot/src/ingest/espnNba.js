@@ -288,9 +288,17 @@ async function syncInjuries() {
         team = excluded.team, player = excluded.player, short_comment = excluded.short_comment,
         espn_updated_at = excluded.espn_updated_at, observed_at = now(),
         -- Back on the report after being cleared is news too, even at the same status.
+        -- Dated by ESPN's stamp when that stamp moved with the change: after a feed
+        -- outage the catch-up pass sees hours-old news, and now() would make it
+        -- read as breaking (2026-12-02: 21 rows, Embiid's 1pm OUT read as 6pm).
+        -- ESPN often flips a status WITHOUT moving its stamp; then the stamp is the
+        -- old news's time and now() is the better one.
         status_changed_at = case when sports.nba_injuries.status is distinct from excluded.status
                                    or sports.nba_injuries.cleared_at is not null
-                                 then now() else sports.nba_injuries.status_changed_at end,
+                                 then case when excluded.espn_updated_at is distinct from sports.nba_injuries.espn_updated_at
+                                            and excluded.espn_updated_at < now()
+                                           then excluded.espn_updated_at else now() end
+                                 else sports.nba_injuries.status_changed_at end,
         status = excluded.status, cleared_at = null`,
     });
   // Off the report = cleared. The row STAYS, stamped: it is the only evidence that

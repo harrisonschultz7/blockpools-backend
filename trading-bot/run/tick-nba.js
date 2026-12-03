@@ -356,10 +356,15 @@ const NOT_PRICED_TO_TRADE = new Set(["outside_window", "already_positioned"]);
 async function snapshotSkip(forecast, decision) {
   if (DRY || NOT_PRICED_TO_TRADE.has(decision.skip_reason)) return;
   try {
+    // ...or when the shadow price moves (forecastNba.js), so both rules have a
+    // row for the same look.
     const { rows } = await q(
-      `select p_fair from sports.features where game_id = $1 and model_version = $2
+      `select p_fair, (inputs->'shadow'->>'p_fair')::float8 as shadow_fair from sports.features
+        where game_id = $1 and model_version = $2
         order by asof_ts desc limit 1`, [forecast.game_id, forecast.model_version]);
-    if (rows[0] && Math.abs(Number(rows[0].p_fair) - forecast.p_fair) < 0.001) return;
+    const sNow = forecast.inputs?.shadow?.p_fair;
+    const sameShadow = sNow == null || (rows[0]?.shadow_fair != null && Math.abs(Number(rows[0].shadow_fair) - sNow) < 0.001);
+    if (rows[0] && Math.abs(Number(rows[0].p_fair) - forecast.p_fair) < 0.001 && sameShadow) return;
     await saveForecast(forecast);
   } catch (e) {
     log.warn(`skip snapshot failed: ${e.message}`);

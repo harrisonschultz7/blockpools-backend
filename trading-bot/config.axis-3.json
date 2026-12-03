@@ -49,6 +49,9 @@
       "minImpactPts": 0.4,
       "maxSwingPts": 10,
       "maxFeedAgeMinutes": 30,
+      "_comment_stepClock": "SHADOW since 2026-12-03 (user). false = trade the whole-change rule: a status change counts in full from its latest stamp. true = step clock: each status step ages on its own clock, so GTD-at-1pm then OUT-at-7pm re-counts only the OUT half (the GTD half was priced at 1pm). Both are priced every look; the step-clock price is stored as inputs.shadow on sports.features. Replay of Axis's 95 trades: step clock 82 trades, 3.37% vs 4.05% -- within noise. Compare ~2026-12-21, then decide. historyHours = how far back status steps are read.",
+      "stepClock": false,
+      "historyHours": 48,
       "statusMultiplier": {
         "_comment": "Probability he SITS. ESPN's fantasy status: OUT, OFS (out for season), GTD (game-time decision). The others are the NBA report's own words, kept in case ESPN surfaces them.",
         "OUT": 1,

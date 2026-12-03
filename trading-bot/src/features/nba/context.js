@@ -226,6 +226,33 @@ async function loadNbaContext(teams, asOf) {
     [teams]);
   const { rows: feed } = await q(`select max(observed_at) as at from sports.nba_injuries where cleared_at is null`);
 
+  // Each player's STATUS STEPS over the last historyHours, oldest first, so the
+  // injury factor can age every step on its own clock. Without them a GTD at 1pm
+  // that turns OUT at 7pm reads as the whole absence breaking at 7pm, and the GTD
+  // half the market priced six hours earlier is counted again (Barnes, 2026-12-02).
+  // A step's time is ESPN's stamp when that stamp moved with it (our feed was down
+  // and caught up later), else when we saw it: ESPN often flips the status without
+  // touching its stamp, and then the stamp is the OLD news's time.
+  const histH = m.injury.historyHours ?? 48;
+  const { rows: steps } = await q(
+    `with e as (
+       select id, player_id, team, new_status, observed_at, espn_updated_at,
+              lag(espn_updated_at) over (partition by player_id order by observed_at, id) as prev_espn
+         from sports.nba_injury_events
+        where team = any($1) and observed_at <= $2
+          and observed_at > $2::timestamptz - make_interval(hours => $3::int * 2)
+     )
+     select id, player_id, team, new_status,
+            case when espn_updated_at is not null and espn_updated_at is distinct from prev_espn
+                      and espn_updated_at < observed_at
+                 then espn_updated_at else observed_at end as at
+       from e
+      where observed_at > $2::timestamptz - make_interval(hours => $3::int)
+      order by player_id, at, id`,
+    [teams, asOf, histH]);
+  const injuryHistory = {};
+  for (const s of steps) (injuryHistory[String(s.player_id)] ||= []).push({ status: s.new_status, at: new Date(s.at) });
+
   const byTeam = (rows) => rows.reduce((acc, r) => {
     (acc[r.team] ||= []).push(r);
     return acc;
@@ -238,6 +265,7 @@ async function loadNbaContext(teams, asOf) {
     league: { n: Number(lg[0]?.n || 0), poss: Number(lg[0]?.poss || 0), par3: Number(lg[0]?.par3 || 0) },
     concentration,
     injuries: byTeam(injuries),
+    injuryHistory,
     injuryFeedAt: feed[0]?.at ? new Date(feed[0].at) : null,
   };
 }
