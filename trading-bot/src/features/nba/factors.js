@@ -383,11 +383,15 @@ function concentrationSignal(game, ctx) {
   // (957 Bain trades, 2024-25 on): cap 8 -> +8.7% -> +10.0%/trade, same total profit, 14% fewer trades.
   // Script: scratchpad conc_tests.js.
   const gapUsed = Number.isFinite(cc.maxGapPct) ? clamp(gapPct, -cc.maxGapPct, cc.maxGapPct) : gapPct;
-  const pts = clamp(gapUsed * (late ? cc.lateSeasonMultiplier : 1), -cc.maxSwingPts, cc.maxSwingPts);
+  // NBA Cup knockouts (user, 2026-12-04): the listed games get cupKnockout.multiplier, playoff-style.
+  // Listed by game_id because nba_games has no Cup flag; ESPN fixes the ids before the teams are known.
+  const cup = cc.cupKnockout && (cc.cupKnockout.gameIds || []).includes(game.game_id);
+  const mult = cup ? cc.cupKnockout.multiplier : late ? cc.lateSeasonMultiplier : 1;
+  const pts = clamp(gapUsed * mult, -cc.maxSwingPts, cc.maxSwingPts);
   return {
     pts, confidence: 1,
     detail: { homeTop5Share: +h.share.toFixed(3), awayTop5Share: +a.share.toFixed(3), gapPct: +gapPct.toFixed(1),
-              gapUsed: +gapUsed.toFixed(1), late },
+              gapUsed: +gapUsed.toFixed(1), late, ...(cup ? { cupKnockout: true, multiplier: mult } : {}) },
   };
 }
 

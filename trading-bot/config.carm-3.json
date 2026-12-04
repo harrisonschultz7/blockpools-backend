@@ -112,6 +112,8 @@
       "minGames": 8,
       "lateFromMonth": 3,
       "lateSeasonMultiplier": 3,
+      "_comment_cupKnockout": "NBA Cup 2026 knockouts at 3x (user, 2026-12-04): QFs Dec 4-5, SFs Dec 8 (or 9), final Dec 11. Replay of the 2024+2025 Cups: knockouts +45% at 3x vs +35% at 1x but only 11 trades -- not significant; group play got WORSE at 2-3x (+16% -> -1.5%). Remove after the final. Script: scratchpad cup_conc.js.",
+      "cupKnockout": { "multiplier": 3, "gameIds": ["NBA_401909450", "NBA_401909451", "NBA_401909452", "NBA_401909453", "NBA_401937079", "NBA_401937080", "NBA_401909456"] },
       "maxSwingPts": 50,
       "maxGapPct": 8,
       "_comment_maxGapPct": "Added 2026-11-30 (user): the top-5 share gap counts up to 8 pct-pts, before the late-season multiplier. The market already prices the most concentrated teams (without each season's top 3 the fitted value doubles, z 3.0 -> 4.5; Bain's bets ON a top-3 team +2.6%, t 0.5). Replay, 957 Bain trades 2024-25 on: +8.7% -> +10.0% per trade, same total profit, 14% fewer trades. Remove to go back. Script: scratchpad conc_tests.js."
