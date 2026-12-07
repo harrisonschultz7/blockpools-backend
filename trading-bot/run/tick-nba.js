@@ -247,7 +247,18 @@ async function main() {
       // the first tick after it decides again on the new price. The tip-time
       // market-buy fallback is never paused.
       const minsToTipNow = (new Date(game.kickoff).getTime() - now.getTime()) / 60000;
-      if (makerOn && inReportPause(now, mk.reportPauses) && minsToTipNow > Number(mk.fallbackMinutesBeforeTip ?? 10)) {
+      // FALLBACK TIME, robust to timer drift. The fallback used to need a tick
+      // inside [close window, fallbackMinutesBeforeTip) -- a 5-minute slot -- but
+      // the timer fires every ~5m10s (OnUnitActiveSec counts from the END of the
+      // last run), so a tick could step over it: MIA @ IND 2026-12-07, Bain-3's
+      // ticks ran at 10.1 and 4.8 min before tip, the bid was repriced, then
+      // pulled as too close, and the bot never traded while a copier's real bid
+      // had already filled. Now the fallback also fires on the LAST tick that can
+      // still trade: the next one (tickMinutes later) would be inside the close
+      // window.
+      const isFallbackTime = (mins) => mins <= Number(mk.fallbackMinutesBeforeTip ?? 10)
+        || mins - Number(mk.tickMinutes ?? 6) < Number(c.policy.closeWindowMinutesBeforeKickoff ?? 5);
+      if (makerOn && inReportPause(now, mk.reportPauses) && !isFallbackTime(minsToTipNow)) {
         if (ownBid) {
           await cancelEntry(ownBid, "report_pause");
           openExposure -= Number(ownBid.notional_usd);
@@ -269,7 +280,7 @@ async function main() {
       let fallbackBidId = null;
       if (makerOn) {
         const minsToTip = (new Date(game.kickoff).getTime() - now.getTime()) / 60000;
-        if (minsToTip > Number(mk.fallbackMinutesBeforeTip ?? 10)) {
+        if (!isFallbackTime(minsToTip)) {
           const r = await postOrKeepBid({ botId: c.botId, game, decision, forecast, book: bySide[decision.side],
             featureIdFn: () => saveForecast(forecast), nav });
           if (r.order) {
