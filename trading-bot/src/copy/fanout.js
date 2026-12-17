@@ -184,7 +184,16 @@ async function finish(orderId, patch) {
  * a book that moved -- which reads to a subscriber as the copy silently not
  * working. maxPrice caps how far past the bot's fill we will chase.
  */
-async function copyEnter(sub, intent, orderId, usdOverride = null) {
+/** Cost of this subscriber's open copy position on a token (what earlier bids already bought). */
+async function heldCostUsd(subId, tokenId) {
+  const r = await q(
+    `select coalesce(sum(cost_usd), 0) v from copy.positions
+      where subscription_id = $1 and token_id = $2 and closed_at is null and dry_run = $3`,
+    [subId, tokenId, DRY_RUN]);
+  return Number(r.rows[0].v) || 0;
+}
+
+async function copyEnter(sub, intent, orderId, usdOverride = null, { netOfHeld = false } = {}) {
   const nav = sleeveNav(sub);
   const frac = Number(intent.nav_fraction);
   if (usdOverride === null && (!Number.isFinite(frac) || frac <= 0)) {
@@ -203,6 +212,22 @@ async function copyEnter(sub, intent, orderId, usdOverride = null) {
   if (usd < MIN_ORDER_USD && nav >= MIN_SLEEVE_USD
       && (sub.max_trade_usd === null || Number(sub.max_trade_usd) >= MIN_ORDER_USD)) {
     usd = MIN_ORDER_USD;
+  }
+
+  // A maker-bid fallback whose bids were all cancelled before it fired: earlier
+  // re-priced bids may already have filled, and those fills were banked into the
+  // position. Buy only what is still missing, or the copier holds the entry twice
+  // (2026-12-16: GSW @ IND bid filled $127.53, then the taker 'enter' bought
+  // another $127.77 at 70c; SAS @ TOR tried the same and was only saved by a reject).
+  if (netOfHeld) {
+    const heldUsd = await heldCostUsd(sub.id, intent.token_id);
+    if (heldUsd > 0) {
+      usd -= heldUsd;
+      if (usd < MIN_ORDER_USD) {
+        await finish(orderId, { status: "skipped", skip_reason: "already_held", requested_usd: Math.max(0, usd) });
+        return false;
+      }
+    }
   }
 
   if (usd < MIN_ORDER_USD) {
@@ -378,11 +403,7 @@ async function copyBid(sub, intent, orderId) {
   // as the mid moves, and a copier keeps whatever the old bid filled ('bid_cancel'
   // banks it). Size this bid net of what this copier already holds on the token, so
   // a partial fill before a re-price is not bought a second time.
-  const held = await q(
-    `select coalesce(sum(cost_usd), 0) v from copy.positions
-      where subscription_id = $1 and token_id = $2 and closed_at is null and dry_run = $3`,
-    [sub.id, intent.token_id, DRY_RUN]);
-  const heldUsd = Number(held.rows[0].v) || 0;
+  const heldUsd = await heldCostUsd(sub.id, intent.token_id);
   if (heldUsd > 0) {
     usd -= heldUsd;
     if (usd < MIN_ORDER_USD) {
@@ -444,8 +465,9 @@ async function copyBidEnd(sub, intent, orderId, topUp) {
   const bid = await copyBidFor(sub.id, intent.entry_order_id);
   if (!bid) {
     // Never had a bid (subscribed after it was posted, or it was refused): a
-    // top-up is simply the normal copied buy at the bot's price.
-    if (topUp) return copyEnter(sub, intent, orderId);
+    // top-up is simply the normal copied buy at the bot's price -- net of anything
+    // an earlier, since-cancelled re-priced bid already bought on this token.
+    if (topUp) return copyEnter(sub, intent, orderId, null, { netOfHeld: true });
     await finish(orderId, { status: "skipped", skip_reason: "no_copy_bid" });
     return false;
   }
